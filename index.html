@@ -553,9 +553,7 @@ function jsonp(url, params, onSuccess, onError){
     if(onSuccess) onSuccess(data);
   };
   const p=Object.assign({}, params, {callback:cbName});
-  const qs=Object.keys(p).map(k=>encodeURIComponent(k)+'='+encodeURIComponent(
-    typeof p[k]==='object'?JSON.stringify(p[k]):p[k]
-  )).join('&');
+  const qs=Object.keys(p).map(k=>encodeURIComponent(k)+'='+encodeURIComponent(String(p[k]??''))).join('&');
   const s=document.createElement('script');
   s.id=cbName;
   s.src=url+'?'+qs;
@@ -600,7 +598,21 @@ async function saveRecord(){
     status:rowStatus(r)==='ok'?'Dentro do Guideline':rowStatus(r)==='fail'?'Fora do Guideline':'Dentro do Guideline'
   }));
 
-  const payload={paciente:pac,responsavel:resp,operadora:curOp,cidade:curCidade,status:gs,excecao:excecao||'',justificativa:justificativa||'',totalGuide:+tg.toFixed(2),totalFid:+tf.toFixed(2),diff:+td.toFixed(2),servicosJson:JSON.stringify(srvs)};
+  // servicosJson omitido do save para não estourar o limite de URL
+  const payload={
+    action:'save',
+    paciente:pac,
+    responsavel:resp,
+    operadora:String(curOp||''),
+    cidade:String(curCidade||''),
+    status:gs,
+    excecao:excecao||'',
+    justificativa:justificativa||'',
+    totalGuide:String(+tg.toFixed(2)),
+    totalFid:String(+tf.toFixed(2)),
+    diff:String(+td.toFixed(2)),
+    servicosJson:JSON.stringify(srvs).substring(0,800)
+  };
 
   const btn=document.getElementById('btnSave');
   btn.disabled=true;
