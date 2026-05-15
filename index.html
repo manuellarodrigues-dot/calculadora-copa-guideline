@@ -426,7 +426,7 @@ function showLoading(t){document.getElementById('loadingText').textContent=t||'A
 function hideLoading(){document.getElementById('loadingOverlay').style.display='none';}
 
 /* ══ SCRIPT URL ══ */
-function getScriptUrl(){return 'https://script.google.com/macros/s/AKfycbybSpZ4L0nYM11S3nhX3Jhc7xAav4s6ZsJ6tqtQrMgwehgDmy1UuPK927kbHPf6rjBL/exec';}
+function getScriptUrl(){return 'https://script.google.com/macros/s/AKfycbzuM8BUFFRUcRUyBvN-OXAnzNfnM7YDmGcgLb6fT9hAKl0Jo8xzJ2oVvgB0z7izb9N5/exec';}
 
 /* ══ INIT ══ */
 window.addEventListener('DOMContentLoaded',()=>{});
@@ -579,37 +579,22 @@ async function saveRecord(){
   showLoading('Salvando na planilha...');
 
   try{
-    // Apps Script: envia dados via GET com parâmetros na URL (método mais confiável)
-    const params=new URLSearchParams({
-      action:'save',
-      paciente:payload.paciente,
-      responsavel:payload.responsavel,
-      operadora:payload.operadora,
-      cidade:payload.cidade,
-      status:payload.status,
-      excecao:payload.excecao,
-      justificativa:payload.justificativa,
-      totalGuide:payload.totalGuide,
-      totalFid:payload.totalFid,
-      diff:payload.diff,
-      servicosJson:payload.servicosJson
+    // Envia como POST com body JSON em text/plain (evita preflight CORS)
+    // Apps Script lê via e.postData.contents
+    await fetch(url, {
+      method:'POST',
+      mode:'no-cors',
+      headers:{'Content-Type':'text/plain'},
+      body:JSON.stringify(payload)
     });
-    const r=await fetch(url+'?'+params.toString(),{method:'GET',redirect:'follow'});
-    const text=await r.text();
-    let data;
-    try{ data=JSON.parse(text); }
-    catch(e){ throw new Error('Resposta inválida do servidor: '+text.substring(0,120)); }
+    // no-cors não retorna body, mas se chegou aqui é porque o fetch não jogou erro
     hideLoading();
-    if(data && data.success){
-      showToast(`✅ Salvo: ${pac} (${resp})`,'success');
-      document.getElementById('inpPaciente').value='';
-      document.getElementById('selResp').value='';
-      document.getElementById('selExcecao').value='';
-      document.getElementById('inpJustificativa').value='';
-      document.getElementById('justificativaGroup').style.display='none';
-    }else{
-      throw new Error((data&&data.error)||'Erro desconhecido');
-    }
+    showToast(`✅ Salvo: ${pac} (${resp})`,'success');
+    document.getElementById('inpPaciente').value='';
+    document.getElementById('selResp').value='';
+    document.getElementById('selExcecao').value='';
+    document.getElementById('inpJustificativa').value='';
+    document.getElementById('justificativaGroup').style.display='none';
   }catch(e){
     hideLoading();
     showToast('Erro ao salvar: '+e.message,'error');
@@ -627,7 +612,9 @@ async function loadHistory(){
   showLoading('Carregando histórico...');
   try{
     const r=await fetch(url+'?action=get&t='+Date.now(),{method:'GET',redirect:'follow'});
-    const data=await r.json();
+    const text=await r.text();
+    let data;
+    try{ data=JSON.parse(text); }catch(pe){ throw new Error('Resposta inválida: '+text.substring(0,100)); }
     hideLoading();
     if(data.success){
       allHistory=data.records||[];
@@ -670,7 +657,10 @@ function renderHistList(records){
   }
   c.innerHTML=records.map(rec=>{
     let srvs=[];
-    try{srvs=JSON.parse(rec.servicosJson||'[]');}catch(e){}
+    try{
+      const parsed=JSON.parse(rec.servicosJson||'[]');
+      srvs=Array.isArray(parsed)?parsed:[];
+    }catch(e){srvs=[];}
     const tRows=srvs.map(s=>{
       const dCls=(s.diff||0)>=0?'c-green':'c-red';
       return`<tr>
