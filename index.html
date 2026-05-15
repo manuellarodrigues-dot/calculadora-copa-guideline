@@ -426,7 +426,7 @@ function showLoading(t){document.getElementById('loadingText').textContent=t||'A
 function hideLoading(){document.getElementById('loadingOverlay').style.display='none';}
 
 /* ══ SCRIPT URL ══ */
-function getScriptUrl(){return 'https://script.google.com/macros/s/AKfycbzuM8BUFFRUcRUyBvN-OXAnzNfnM7YDmGcgLb6fT9hAKl0Jo8xzJ2oVvgB0z7izb9N5/exec';}
+function getScriptUrl(){return 'https://script.google.com/macros/s/AKfycbxsrPxYpWPQnnV2N7k6738HWS6pP6hF4198a21IiQRSrA4AOfiQUfPtpNijPbj5B8LR/exec';}
 
 /* ══ INIT ══ */
 window.addEventListener('DOMContentLoaded',()=>{});
@@ -535,6 +535,34 @@ function exportCSV(){
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`calc-${curOp}-${curCidade}.csv`.replace(/[\s\/]/g,'-');a.click();
 }
 
+/* ══ JSONP HELPER ══ */
+function jsonp(url, params, onSuccess, onError){
+  const cbName='_cb'+Date.now()+'_'+Math.floor(Math.random()*9999);
+  const timeout=setTimeout(()=>{
+    cleanup();
+    if(onError) onError('Timeout — verifique a URL do Apps Script');
+  }, 15000);
+  function cleanup(){
+    delete window[cbName];
+    const s=document.getElementById(cbName);
+    if(s) s.remove();
+    clearTimeout(timeout);
+  }
+  window[cbName]=function(data){
+    cleanup();
+    if(onSuccess) onSuccess(data);
+  };
+  const p=Object.assign({}, params, {callback:cbName});
+  const qs=Object.keys(p).map(k=>encodeURIComponent(k)+'='+encodeURIComponent(
+    typeof p[k]==='object'?JSON.stringify(p[k]):p[k]
+  )).join('&');
+  const s=document.createElement('script');
+  s.id=cbName;
+  s.src=url+'?'+qs;
+  s.onerror=function(){ cleanup(); if(onError) onError('Falha ao carregar script'); };
+  document.head.appendChild(s);
+}
+
 /* ══ EXCECAO TOGGLE ══ */
 function onExcecaoChange(){
   const v=document.getElementById('selExcecao').value;
@@ -578,29 +606,24 @@ async function saveRecord(){
   btn.disabled=true;
   showLoading('Salvando na planilha...');
 
-  try{
-    // Envia como POST com body JSON em text/plain (evita preflight CORS)
-    // Apps Script lê via e.postData.contents
-    await fetch(url, {
-      method:'POST',
-      mode:'no-cors',
-      headers:{'Content-Type':'text/plain'},
-      body:JSON.stringify(payload)
-    });
-    // no-cors não retorna body, mas se chegou aqui é porque o fetch não jogou erro
+  jsonp(url, payload, function(data){
     hideLoading();
-    showToast(`✅ Salvo: ${pac} (${resp})`,'success');
-    document.getElementById('inpPaciente').value='';
-    document.getElementById('selResp').value='';
-    document.getElementById('selExcecao').value='';
-    document.getElementById('inpJustificativa').value='';
-    document.getElementById('justificativaGroup').style.display='none';
-  }catch(e){
+    btn.disabled=false;
+    if(data && data.success){
+      showToast(`✅ Salvo: ${pac} (${resp})`,'success');
+      document.getElementById('inpPaciente').value='';
+      document.getElementById('selResp').value='';
+      document.getElementById('selExcecao').value='';
+      document.getElementById('inpJustificativa').value='';
+      document.getElementById('justificativaGroup').style.display='none';
+    }else{
+      showToast('Erro ao salvar: '+((data&&data.error)||'sem resposta'),'error');
+    }
+  }, function(err){
     hideLoading();
-    showToast('Erro ao salvar: '+e.message,'error');
-    console.error(e);
-  }
-  btn.disabled=false;
+    btn.disabled=false;
+    showToast('Erro de conexão: '+err,'error');
+  });
 }
 
 /* ══════════════════════════════════════════════
@@ -610,25 +633,23 @@ async function loadHistory(){
   const url=getScriptUrl();
   if(!url){showToast('Erro: URL do Apps Script não configurada.','error');return;}
   showLoading('Carregando histórico...');
-  try{
-    const r=await fetch(url+'?action=get&t='+Date.now(),{method:'GET',redirect:'follow'});
-    const text=await r.text();
-    let data;
-    try{ data=JSON.parse(text); }catch(pe){ throw new Error('Resposta inválida: '+text.substring(0,100)); }
+  jsonp(url, {action:'get'}, function(data){
     hideLoading();
-    if(data.success){
+    if(data && data.success){
       allHistory=data.records||[];
       document.getElementById('histCount').textContent=allHistory.length;
       applyFilters();
       showToast(`${allHistory.length} registro(s) carregado(s).`,'success');
     }else{
-      throw new Error(data.error||'Erro desconhecido');
+      const msg=(data&&data.error)||'Erro desconhecido';
+      document.getElementById('histList').innerHTML=`<div class="empty-state"><div class="ei">⚠️</div><h3>Erro ao carregar</h3><p>${msg}</p><button class="btn btn-blue btn-sm" onclick="loadHistory()" style="margin-top:14px">🔄 Tentar novamente</button></div>`;
+      showToast('Erro: '+msg,'error');
     }
-  }catch(e){
+  }, function(err){
     hideLoading();
-    document.getElementById('histList').innerHTML=`<div class="empty-state"><div class="ei">⚠️</div><h3>Erro ao carregar</h3><p>${e.message}</p><button class="btn btn-blue btn-sm" onclick="loadHistory()" style="margin-top:14px">🔄 Tentar novamente</button></div>`;
-    showToast('Erro: '+e.message,'error');
-  }
+    document.getElementById('histList').innerHTML=`<div class="empty-state"><div class="ei">⚠️</div><h3>Erro de conexão</h3><p>${err}</p><button class="btn btn-blue btn-sm" onclick="loadHistory()" style="margin-top:14px">🔄 Tentar novamente</button></div>`;
+    showToast('Erro de conexão','error');
+  });
 }
 
 /* ══ FILTERS ══ */
